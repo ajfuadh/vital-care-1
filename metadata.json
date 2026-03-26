@@ -1,0 +1,7 @@
+{
+  "name": "Remix: VitalGrid: Next-Gen Healthcare",
+  "description": "A futuristic neon-themed healthcare supportive system for home visits, booking specialized doctors, nurses, and physiotherapists with monthly membership plans.",
+  "requestFramePermissions": [
+    "geolocation"
+  ]
+}

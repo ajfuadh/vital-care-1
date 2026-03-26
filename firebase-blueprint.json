@@ -1,0 +1,84 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Stores user information and role",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["patient", "professional", "admin"] },
+        "avatar": { "type": "string" },
+        "bio": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role"]
+    },
+    "MedicalRecord": {
+      "title": "Medical Record",
+      "description": "Stores patient medical documents",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "patientUid": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string", "enum": ["prescription", "lab_report", "other"] },
+        "fileUrl": { "type": "string" },
+        "uploadedAt": { "type": "string", "format": "date-time" },
+        "sharedWith": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["id", "patientUid", "title", "type", "fileUrl"]
+    },
+    "AccessRequest": {
+      "title": "Access Request",
+      "description": "Requests from professionals to view patient records",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "professionalUid": { "type": "string" },
+        "patientUid": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "requestedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "professionalUid", "patientUid", "status"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Appointment bookings between patients and professionals",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "professionalId": { "type": "string" },
+        "professionalName": { "type": "string" },
+        "patientUid": { "type": "string" },
+        "patientName": { "type": "string" },
+        "date": { "type": "string" },
+        "time": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "completed", "cancelled"] },
+        "type": { "type": "string", "enum": ["home_visit", "video_consult", "clinic_visit"] },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "professionalId", "patientUid", "date", "time", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profile documents"
+    },
+    "/records/{recordId}": {
+      "schema": "MedicalRecord",
+      "description": "Medical record documents"
+    },
+    "/accessRequests/{requestId}": {
+      "schema": "AccessRequest",
+      "description": "Access requests for medical records"
+    },
+    "/bookings/{bookingId}": {
+      "schema": "Booking",
+      "description": "Appointment booking documents"
+    }
+  }
+}

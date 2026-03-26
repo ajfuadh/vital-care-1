@@ -1,0 +1,195 @@
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: users
+// Document ID: {userId}
+// Fields:
+//   - uid: string (required) - User ID
+//   - email: string (required) - User email
+//   - displayName: string (optional) - User display name
+//   - role: string (required) - "patient", "professional", or "admin"
+//   - createdAt: timestamp (optional) - When the user was created
+//
+// Collection: records
+// Document ID: {recordId}
+// Fields:
+//   - id: string (required) - Record ID
+//   - patientUid: string (required) - UID of the patient who owns the record
+//   - title: string (required) - Title of the record
+//   - type: string (required) - "prescription", "lab_report", or "other"
+//   - fileUrl: string (required) - URL of the file
+//   - uploadedAt: timestamp (required) - When the record was uploaded
+//   - sharedWith: list (optional) - List of professional UIDs who have access
+//
+// Collection: accessRequests
+// Document ID: {requestId}
+// Fields:
+//   - id: string (required) - Request ID
+//   - professionalUid: string (required) - UID of the professional requesting access
+//   - professionalName: string (optional) - Name of the professional
+//   - patientUid: string (required) - UID of the patient being requested
+//   - status: string (required) - "pending", "approved", or "rejected"
+//   - requestedAt: timestamp (required) - When the request was made
+//
+// Collection: bookings
+// Document ID: {bookingId}
+// Fields:
+//   - id: string (optional) - Booking ID
+//   - professionalId: string (required) - UID of the professional
+//   - professionalName: string (required) - Name of the professional
+//   - patientUid: string (required) - UID of the patient
+//   - patientName: string (required) - Name of the patient
+//   - date: string (required) - Date of the appointment
+//   - time: string (required) - Time of the appointment
+//   - status: string (required) - "pending", "confirmed", "completed", "cancelled"
+//   - type: string (required) - "home_visit", "video_consult", "clinic_visit"
+//   - createdAt: timestamp (required) - When the booking was created
+//
+// ===============================================================
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner(data) {
+      return isAuthenticated() && request.auth.uid == data.uid;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() &&
+        (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          (request.auth.token.email == "isnadwi28@gmail.com" && request.auth.token.email_verified == true));
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields(['uid', 'email', 'displayName', 'role', 'createdAt', 'avatar', 'bio']) &&
+             data.uid == request.auth.uid &&
+             isValidEmail(data.email) &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() < 100)) &&
+             (!('avatar' in data) || (data.avatar is string && data.avatar.size() < 1000)) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() < 1000)) &&
+             data.role in ['patient', 'professional', 'admin'];
+    }
+
+    function isValidRecord(data) {
+      return hasOnlyAllowedFields(['id', 'patientUid', 'title', 'type', 'fileUrl', 'uploadedAt', 'sharedWith']) &&
+             data.patientUid == request.auth.uid &&
+             data.title is string && data.title.size() > 0 && data.title.size() < 100 &&
+             data.type in ['prescription', 'lab_report', 'other'] &&
+             data.fileUrl is string && data.fileUrl.size() < 1000 &&
+             data.uploadedAt is timestamp &&
+             (data.sharedWith is list || !('sharedWith' in data));
+    }
+
+    function isValidAccessRequest(data) {
+      return hasOnlyAllowedFields(['id', 'professionalUid', 'professionalName', 'patientUid', 'status', 'requestedAt']) &&
+             data.professionalUid == request.auth.uid &&
+             (!('professionalName' in data) || (data.professionalName is string && data.professionalName.size() < 100)) &&
+             data.status in ['pending', 'approved', 'rejected'] &&
+             data.requestedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return hasOnlyAllowedFields(['id', 'professionalId', 'professionalName', 'patientUid', 'patientName', 'date', 'time', 'status', 'type', 'createdAt', 'details']) &&
+             data.patientUid == request.auth.uid &&
+             data.professionalName is string && data.professionalName.size() < 100 &&
+             data.patientName is string && data.patientName.size() < 100 &&
+             data.status in ['pending', 'confirmed', 'completed', 'cancelled'] &&
+             data.type in ['home_visit', 'video_consult', 'clinic_visit'] &&
+             (!('details' in data) || (data.details is string && data.details.size() < 1000)) &&
+             data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Match Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+      allow create: if isAuthenticated() && isValidUser(request.resource.data) && (isOwner(userId) || isAdmin());
+      allow update: if isAuthenticated() && isValidUser(request.resource.data) && (isOwner(userId) || isAdmin());
+    }
+
+    match /records/{recordId} {
+      // Patients can read their own records. Professionals can read if shared.
+      allow read: if isAuthenticated() && (
+        request.auth.uid == resource.data.patientUid || 
+        (resource.data.sharedWith is list && request.auth.uid in resource.data.sharedWith) ||
+        isAdmin()
+      );
+      allow create: if isAuthenticated() && isValidRecord(request.resource.data);
+      allow update: if isAuthenticated() && (
+        // Owner can update everything (including sharing)
+        (request.auth.uid == resource.data.patientUid && isValidRecord(request.resource.data)) ||
+        // Professionals can't update records
+        isAdmin()
+      );
+      allow delete: if isAuthenticated() && (request.auth.uid == resource.data.patientUid || isAdmin());
+    }
+
+    match /accessRequests/{requestId} {
+      // Professionals can read their requests. Patients can read requests sent to them.
+      allow read: if isAuthenticated() && (
+        request.auth.uid == resource.data.professionalUid || 
+        request.auth.uid == resource.data.patientUid ||
+        isAdmin()
+      );
+      allow create: if isAuthenticated() && isValidAccessRequest(request.resource.data);
+      allow update: if isAuthenticated() && (
+        // Professional can update their own request (e.g. cancel)
+        (request.auth.uid == resource.data.professionalUid && isValidAccessRequest(request.resource.data)) ||
+        // Patient can update status (approve/reject)
+        (request.auth.uid == resource.data.patientUid && 
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+         request.resource.data.status in ['approved', 'rejected']) ||
+        isAdmin()
+      );
+      allow delete: if isAuthenticated() && (request.auth.uid == resource.data.professionalUid || isAdmin());
+    }
+
+    match /bookings/{bookingId} {
+      // Patients can read their own bookings. Professionals can read bookings where they are the professional.
+      allow read: if isAuthenticated() && (
+        request.auth.uid == resource.data.patientUid || 
+        request.auth.uid == resource.data.professionalId ||
+        isAdmin()
+      );
+      allow create: if isAuthenticated() && isValidBooking(request.resource.data);
+      allow update: if isAuthenticated() && (
+        // Patient can update status (e.g. cancel)
+        (request.auth.uid == resource.data.patientUid && isValidBooking(request.resource.data)) ||
+        // Professional can update status (e.g. confirm)
+        (request.auth.uid == resource.data.professionalId && 
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']) &&
+         request.resource.data.status in ['confirmed', 'completed', 'cancelled']) ||
+        isAdmin()
+      );
+      allow delete: if isAuthenticated() && (request.auth.uid == resource.data.patientUid || isAdmin());
+    }
+  }
+}
